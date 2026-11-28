@@ -19,32 +19,57 @@ const sb = window.supabase.createClient(CFG.url, CFG.key, {
 window.SAMBA_SB = sb;   // the program uses this same connection (one login per page)
 
 const $ = s => document.querySelector(s);
-// what can be typed in a box, as in every box of the program (fieldRule / fieldHint in reference/prototype.html): Arabic
-// digits are refused with the reference's message. The login PIN keeps letters: the owner's first password was set in
-// Supabase and may have them (a digits PIN is chosen right after such a login).
-const AR_ANY = /[٠-٩۰-۹٫٬]/, AR_MSG = 'الأرقام بالإنجليزي بس';
+// what can be typed in a box, as in every box of the program (fieldRule / fieldHint in app/src/app.js): Arabic-Indic
+// digits become 0-9 at once, typed, pasted or put there by the browser (the acceptance test of 2026-11-25, item A2:
+// they were refused with «الأرقام بالإنجليزي بس», so a PIN typed with an Arabic keyboard lost its digits); «٫» and «٬»
+// become «.» and «,». The login PIN keeps every other character: the owner's first password was set in Supabase and may
+// have letters (a digits PIN is chosen right after such a login). «اختار رقمك السري» keeps digits only, the login name
+// English letters, digits, «.» «_» «-»; anything else is kept out with the hint.
+const toEn = v => String(v ?? '').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - (d.charCodeAt(0) >= 0x6F0 ? 0x6F0 : 0x660)))
+  .replace(/\u066B/g, '.').replace(/\u066C/g, ',');
 const RULES = {
   user: {re: /[A-Za-z0-9._-]/, msg: 'أحرف وأرقام إنجليزية، و«.» «_» «-» بس', lower: true},
-  pin: {re: /[^٠-٩۰-۹٫٬]/, msg: AR_MSG},
-  digits: {re: /[0-9]/, msg: 'الرقم السري أرقام إنجليزية بس'}
+  pin: {},
+  digits: {re: /[0-9]/, msg: 'الرقم السري أرقام بس'}
 };
 function fieldHint(t, msg) {
   let h = document.getElementById('fhint');
   if (!h) { h = document.createElement('div'); h.id = 'fhint'; h.setAttribute('role', 'status'); document.body.appendChild(h); }
   const b = t.getBoundingClientRect(); h.textContent = msg; h.hidden = false;
-  h.style.top = Math.max(4, Math.min(innerHeight - 44, b.bottom + 4)) + 'px'; h.style.right = Math.max(8, innerWidth - b.right) + 'px';
-  clearTimeout(h._t); h._t = setTimeout(() => { h.hidden = true; }, 3200);
+  h.style.top = Math.max(4, Math.min(innerHeight - h.offsetHeight - 4, b.bottom + 4)) + 'px'; h.style.right = Math.max(8, innerWidth - b.right) + 'px';
+  clearTimeout(h._t); h._t = setTimeout(() => { h.hidden = true; }, 6000);
 }
+// The owner's limits of 2026-11-26 (as every box of the program: app.js «what a box takes, at most»): each box of this
+// screen has a maxlength (a login name 20, a PIN chosen here 12, the login PIN 72: the owner's first password, the
+// most the login service takes; the owner's e-mail 254, the most an address has). A paste past it is cut to it (by the
+// browser) and the box says so, «انقصّ الكلام لـ 20 حرف»; a key typed at the limit says the limit.
+const nForm = (n, f) => n === 1 ? f[0] : n === 2 ? f[1] : n <= 10 ? n + ' ' + f[2] : n.toLocaleString('en-US') + ' ' + f[3];
 function guard(t, r) {
   if (!t) return;
-  const clean = v => { const out = [...v].filter(c => r.re.test(c)).join(''); return {out: r.lower ? out.toLowerCase() : out, bad: out !== v}; };
-  t.addEventListener('input', () => { const v = t.value, c = clean(v); if (c.out !== v) { t.value = c.out; if (c.bad) fieldHint(t, AR_ANY.test(v) ? AR_MSG : r.msg); } });
+  const clean = v => { const s = toEn(v), out = r.re ? [...s].filter(c => r.re.test(c)).join('') : s; return {out: r.lower ? out.toLowerCase() : out, bad: out !== s}; };
+  // its limit in digits for a PIN of digits, else in characters (the login PIN may have letters)
+  const limN = n => r === RULES.digits ? nForm(n, ['رقم واحد', 'رقمين', 'أرقام', 'رقم']) : nForm(n, ['حرف واحد', 'حرفين', 'حروف', 'حرف']);
+  const room = add => { let a = 0, b = 0; try { a = t.selectionStart || 0; b = t.selectionEnd || 0; } catch (e) {} return t.value.length - Math.abs(b - a) + add.length <= t.maxLength; };
+  t.addEventListener('beforeinput', e => {
+    if (e.isComposing || !(t.maxLength > 0) || e.inputType !== 'insertText') return;
+    if (!room(String(e.data || ''))) fieldHint(t, `هون ${limN(t.maxLength)} بالكتير.`);
+  });
+  const fix = () => {
+    const v = t.value, c = clean(v); if (c.out === v) return;
+    let p = null; try { p = t.selectionStart; } catch (e) {}
+    t.value = c.out;
+    if (p != null) { const q = Math.min(c.out.length, clean(v.slice(0, p)).out.length); try { t.setSelectionRange(q, q); } catch (e) {} }
+    if (c.bad) fieldHint(t, r.msg);
+  };
+  // a keyboard composing a word: the box is left alone until the word ends (changing it meanwhile breaks the typing)
+  t.addEventListener('input', e => { if (!e.isComposing) fix(); });
+  t.addEventListener('compositionend', fix);
   t.addEventListener('paste', e => {
     const tx = (e.clipboardData && e.clipboardData.getData('text')) || '';
-    if (tx && clean(tx).bad) { e.preventDefault(); fieldHint(t, AR_ANY.test(tx) ? 'ما انلصق: فيه أرقام عربية' : 'ما انلصق: ' + r.msg); }
+    if (tx && clean(tx).bad) { e.preventDefault(); fieldHint(t, 'ما انلصق: ' + r.msg); }
+    else if (tx && t.maxLength > 0 && !room(tx.replace(/[\r\n]/g, ''))) fieldHint(t, (t.type === 'password' ? 'انقصّ الرقم السري لـ ' : 'انقصّ الكلام لـ ') + limN(t.maxLength));
   });
 }
-const AR_BOX = 'في مربع فيه أرقام عربية. اكتبها بالإنجليزي.';
 const isNet = e => !!e && (e.name === 'AuthRetryableFetchError' || e.status === 0 || /Failed to fetch|NetworkError|Load failed|fetch failed|network|timeout/i.test(String(e.message || e)));
 const LS = {get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }};
 const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -69,7 +94,8 @@ let started = false;
 function run(b) {
   if (started) return; started = true;
   LOADER.version = b.version;
-  const names = ['samba-sync.js', 'samba-main.js', 'samba-app.js'];
+  // the bundle's parts, in the order of app/full (build.py): sync.js, the reference's script, import.js, app.js
+  const names = ['samba-sync.js', 'samba-main.js', 'samba-import.js', 'samba-app.js'];
   b.parts.forEach((code, i) => {
     const s = document.createElement('script');
     s.textContent = code + '\n//# sourceURL=' + (names[i] || ('samba-part' + i + '.js'));
@@ -85,13 +111,69 @@ async function fetchBundle() {
 }
 
 // ---------- the login screen (the reference's, as it looks there) ----------
-let fails = 0, lockUntil = 0, busy = false;
+// Logging in goes through the Edge Function "login" (the 2026-11-24 review item 19, the owner's decision of 2026-11-25):
+// the login name and the PIN in, a session out, never an address (public.login_email, which gave anyone any login's
+// address, the owner's real e-mail among them, is gone). The server counts wrong PINs per account: the fifth in a row
+// locks it for 5 minutes, «محاولات كتير غلط. استنى 5 دقايق (4:59)» counting down, the typed name kept in its box and the
+// boxes free (acctLock). That lock is the main one. This page's own lock is the fallback, for five wrong tries here that
+// no account's lock answered (names with no account, or different accounts): after 5 wrong PINs the screen was drawn
+// again with the name box empty, and «استنى نص دقيقة» never changed (the acceptance test of 2026-11-25, Q3-10): the name
+// typed stays, the boxes wait, and the time left counts down, «جرّب بعد 25 ثانية» (lockUntil). lockTick counts both down.
+let fails = 0, lockUntil = 0, busy = false, keepName = '', lockT = null, acctLock = null;   // acctLock: {user, until, note}
+const escH = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+// this page's own lock: the seconds left
+function devLockMsg() {
+  const n = Math.max(1, Math.ceil((lockUntil - Date.now()) / 1000));
+  return 'محاولات كتير غلط. جرّب بعد ' + (n === 1 ? 'ثانية' : n === 2 ? 'ثانيتين' : n <= 10 ? n + ' ثواني' : n + ' ثانية') + '.';
+}
+// the account's lock: the minutes and seconds left
+const acctLockMsg = sec => {
+  const s = Math.max(1, Math.ceil(sec)), m = Math.ceil(s / 60);
+  return 'محاولات كتير غلط. استنى ' + (m <= 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m + ' دقايق') + ` (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}) وجرّب مرة تانية.`;
+};
+// «نسيت رقمك السري» asked and not answered yet (the 2026-11-24 review item 26): said with a wrong PIN or a lock too
+const PINWAIT = 'طلبك وصل للإدارة ومستني موافقتها.';
+// every second while a lock lasts: its line under the form; when this page's own ends, the form is free again with the
+// focus on the PIN; when the account's ends, «هلأ فيك تجرّب مرة تانية.»
+function lockTick() {
+  clearInterval(lockT); lockT = null;
+  const end = () => { clearInterval(lockT); lockT = null; };
+  const tick = () => {
+    if (started) return end();
+    const f = $('#loginForm'), e = f && f.querySelector('#formErr');
+    if (lockUntil) {
+      if (Date.now() < lockUntil) { if (e) e.textContent = devLockMsg(); return; }
+      lockUntil = 0;
+      if (f && $('#lg_user') && $('#lg_user').disabled) { showLogin(); const p = $('#lg_pin'); if (p) p.focus(); }
+      if (!acctLock) end();
+      return;
+    }
+    if (!acctLock) return end();
+    const left = (acctLock.until - Date.now()) / 1000;
+    if (left <= 0) { acctLock = null; end(); if (e) { e.textContent = 'هلأ فيك تجرّب مرة تانية.'; e.hidden = false; } return; }
+    if (e) { e.textContent = acctLockMsg(left) + (acctLock.note ? ' ' + PINWAIT : ''); e.hidden = false; }
+  };
+  lockT = setInterval(tick, 1000);
+  if (!lockUntil) tick();   // (this page's own lock's first line is loginHTML's)
+}
+// the account's lock, from the login's answer
+function showLock(user, sec, note) { acctLock = {user, until: Date.now() + sec * 1000, note: !!note}; lockTick(); }
+// this page's own lock: the form is drawn again waiting, the typed name kept
+function deviceLock() { fails = 0; lockUntil = Date.now() + 30000; keepName = $('#lg_user').value; showLogin(); lockTick(); }
+// the function's answer: {session}, or {error, wait}; no internet throws
+async function callLogin(login, pin) {
+  const r = await sb.functions.invoke('login', {body: {login, pin}});
+  if (!r.error) return r.data || {};
+  if (r.error.name === 'FunctionsFetchError' || isNet(r.error)) throw r.error;
+  let j = null; try { j = await r.error.context.json(); } catch (e) {}
+  return j && typeof j.error === 'string' ? j : {error: 'failed'};
+}
 function loginHTML(msg) {
   const lock = lockUntil && Date.now() < lockUntil, year = LS.get('samba-inv-year') || 2026;
-  const m = lock ? 'محاولات كتير غلط. استنى نص دقيقة وجرّب مرة تانية.' : (msg || '');
+  const m = lock ? devLockMsg() : (msg || '');
   return `<div class="login"><div class="panel lbox"><div class="brand"><b>Samba Inventory</b><span class="muted small">${FACTORY} · الجرد السنوي ${year}</span></div>
-  <h1>تسجيل الدخول</h1><form id="loginForm" autocomplete="on"><label>اسم الدخول<input id="lg_user" dir="ltr" data-user autocomplete="username" autocapitalize="off" spellcheck="false" ${lock ? 'disabled' : ''}></label>
-  <label>الرقم السري<input id="lg_pin" type="password" inputmode="numeric" data-keep0 dir="ltr" autocomplete="current-password" ${lock ? 'disabled' : ''}></label>
+  <h1>تسجيل الدخول</h1><form id="loginForm" autocomplete="on"><label>اسم الدخول<input id="lg_user" dir="ltr" data-user maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" value="${escH(keepName)}" ${lock ? 'disabled' : ''}></label>
+  <label>الرقم السري<input id="lg_pin" type="password" inputmode="numeric" data-keep0 dir="ltr" maxlength="72" autocomplete="current-password" ${lock ? 'disabled' : ''}></label>
   <div id="formErr" class="err" ${m ? '' : 'hidden'}>${m}</div><button class="btn primary big" ${lock ? 'disabled' : ''}>دخول</button></form>
   <p class="hint"><a href="#" id="lg_forgot">نسيت رقمك السري؟</a></p></div></div>`;
 }
@@ -111,27 +193,31 @@ function showForgot(msg, ok) {
   $('#app').innerHTML = `<div class="login"><div class="panel lbox"><div class="brand"><b>Samba Inventory</b><span class="muted small">${FACTORY}</span></div>
   <h1>نسيت رقمك السري؟</h1>
   ${ok ? `<div class="okbox small">${msg}</div>` : ''}<div id="formErr" class="err" ${msg && !ok ? '' : 'hidden'}>${msg && !ok ? msg : ''}</div>
-  <form id="fgEmp"><p class="muted" style="margin:0 0 6px"><b>إذا إنت موظف:</b> اكتب اسم الدخول، وبيوصل طلبك للمدير يعطيك رقم سري جديد.</p>
-  <label>اسم الدخول<input id="fg_user" dir="ltr" autocomplete="username" autocapitalize="off" spellcheck="false" value="${esc(u0)}"></label>
-  <button class="btn primary big">ابعت الطلب للمدير</button></form>
+  <form id="fgEmp"><p class="muted" style="margin:0 0 6px"><b>إذا إنت موظف:</b> اكتب اسم الدخول، وبيوصل طلبك للإدارة، وهي بتعطيك رقم سري جديد.</p>
+  <label>اسم الدخول<input id="fg_user" dir="ltr" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" value="${esc(u0)}"></label>
+  <button class="btn primary big">ابعت الطلب للإدارة</button></form>
   <form id="fgOwner" style="margin-top:16px"><p class="muted" style="margin:0 0 6px"><b>إذا إنت المالك:</b> اكتب إيميلك، وبيوصلك عليه رابط بتختار منه رقم سري جديد.</p>
-  <label>الإيميل<input id="fg_mail" type="email" dir="ltr" autocomplete="email" autocapitalize="off" spellcheck="false"></label>
+  <label>الإيميل<input id="fg_mail" type="email" dir="ltr" maxlength="254" autocomplete="email" autocapitalize="off" spellcheck="false"></label>
   <button class="btn big">ابعتلي الرابط</button></form>
   <p class="hint"><a href="#" id="fg_back">رجوع لتسجيل الدخول</a></p></div></div>`;
   const hold = on => { busy = on; document.querySelectorAll('#app input, #app button').forEach(x => { x.disabled = on; }); };
   $('#fg_back').addEventListener('click', e => { e.preventDefault(); showLogin(); });
-  // an employee: a request to management (public.pin_forgot); the same answer whether the name exists or not
+  // an employee: a request to management (public.pin_forgot); a login name with no account gets a request sent's answer.
+  // Capped per login name and per device on the server (the 2026-11-24 review item 26): a request of his already
+  // waiting is said so, and past the day's caps nothing is sent
   $('#fgEmp').addEventListener('submit', async e => {
     e.preventDefault(); if (busy) return;
-    const un = $('#fg_user').value.trim().toLowerCase();
-    if (AR_ANY.test(un)) return err(AR_BOX);
+    const un = toEn($('#fg_user').value).trim().toLowerCase();
     if (!un) return err('اكتب اسم الدخول.');
     hold(true);
     // rpc() gives a PostgREST builder: it has then(), not catch()
-    const r = await sb.rpc('pin_forgot', {login: un}).then(x => x, x => ({error: x}));
+    const r = await sb.rpc('pin_forgot', {login: un, device: deviceId()}).then(x => x, x => ({error: x}));
     busy = false;
     if (r.error) return showForgot(isNet(r.error) ? 'ما في اتصال بالإنترنت. جرّب كمان مرة.' : 'ما انبعت الطلب. جرّب كمان مرة.');
-    showForgot('وصل طلبك للمدير. هو بيعطيك رقم سري جديد، وبتدخل فيه.', true);
+    // («الإدارة» feminine in both sentences: «…ومستني موافقتها. لما يعطيك…» mixed them; the retest of 2026-11-27, Q7)
+    if (r.data === 'waiting') return showForgot(PINWAIT + ' لما تعطيك الإدارة رقم سري جديد بتدخل فيه.', true);
+    if (r.data === 'limit') return showForgot('انبعتت طلبات كتير اليوم. راجع الإدارة مباشرة.');
+    showForgot('وصل طلبك للإدارة. هي بتعطيك رقم سري جديد، وبتدخل فيه.', true);
   });
   // the owner: the email link (Supabase)
   $('#fgOwner').addEventListener('submit', async e => {
@@ -148,6 +234,20 @@ function showForgot(msg, ok) {
   $('#fg_user').focus();
 }
 function err(m) { const e = $('#formErr'); if (e) { e.textContent = m; e.hidden = false; } }
+// this device's own random id, for the server's cap of «نسيت رقمك السري» requests per device (item 26)
+function deviceId() {
+  let d = null; try { d = localStorage.getItem('samba-inv-dev'); } catch (e) {}
+  if (!d || !/^[A-Za-z0-9_-]{8,64}$/.test(d)) {
+    d = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('samba-inv-dev', d); } catch (e) {}
+  }
+  return d;
+}
+// a red line under the form goes as soon as he types again (the acceptance test of 2026-11-25, Q2-11); a lock's stays
+document.addEventListener('input', () => {
+  if (started || (lockUntil && Date.now() < lockUntil) || acctLock) return;
+  const e = $('#formErr'); if (e && !e.hidden) e.hidden = true;
+}, true);
 function setBusy(on, label) {
   busy = on; const f = $('#loginForm'); if (!f) return;
   f.querySelectorAll('input,button').forEach(x => { x.disabled = on; });
@@ -156,31 +256,32 @@ function setBusy(on, label) {
 async function onLogin(e) {
   e.preventDefault();
   if (busy || started) return;
-  const un = $('#lg_user').value.trim().toLowerCase(), pin = $('#lg_pin').value.trim();
-  if (AR_ANY.test(un) || AR_ANY.test(pin)) return err(AR_BOX);
+  // (what the browser filled in is converted as typing would have it)
+  const un = toEn($('#lg_user').value).trim().toLowerCase(), pin = toEn($('#lg_pin').value).trim();
   if (!un) return err('اكتب اسم الدخول.');
   if (!pin) return err('اكتب الرقم السري.');
   if (lockUntil && Date.now() < lockUntil) return;
+  // (a locked account is asked about again: the server answers with the time left, its own)
+  if (acctLock) { acctLock = null; clearInterval(lockT); lockT = null; }
   setBusy(true);
   try {
-    const r1 = await sb.rpc('login_email', {login: un});
-    if (r1.error) throw r1.error;
-    let ok = false;
-    if (r1.data) {
-      const r2 = await sb.auth.signInWithPassword({email: r1.data, password: pin});
-      if (r2.error) { if (isNet(r2.error)) throw r2.error; if (r2.error.status === 429) { setBusy(false); return err('محاولات كتير. استنى شوي وجرّب مرة تانية.'); } }
-      else ok = true;
+    const r = await callLogin(un, pin);
+    if (!r.session) {
+      setBusy(false);
+      if (r.error === 'locked') { $('#lg_pin').value = ''; return showLock(un, Number(r.wait) || 300, r.waiting); }
+      if (r.error === 'stopped') return err('هذا الحساب موقوف. راجع الإدارة.');
+      if (r.error === 'limit') return err('محاولات كتير. استنى شوي وجرّب مرة تانية.');
+      if (r.error !== 'bad' && r.error !== 'nouser') return err('ما زبط الدخول. جرّب كمان مرة.');
+      // (the server wrote the failed try in the audit log)
+      if (++fails >= 5) return deviceLock();
+      return err(r.error === 'nouser' ? 'ما إلك حساب بهالاسم. تأكد من اسم الدخول أو راجع الإدارة.' : 'اسم الدخول أو الرقم السري غلط.' + (r.waiting ? ' ' + PINWAIT : ''));
     }
-    if (!ok) {
-      sb.rpc('log_login_fail', {login: un}).then(() => {}, () => {});
-      setBusy(false); fails++;
-      if (fails >= 5) { fails = 0; lockUntil = Date.now() + 30000; showLogin(); setTimeout(() => showLogin(), 30500); return; }
-      return err(r1.data ? 'اسم الدخول أو الرقم السري غلط.' : 'ما إلك حساب بهالاسم. تأكد من اسم الدخول أو راجع المدير.');
-    }
+    const s = await sb.auth.setSession({access_token: r.session.access_token, refresh_token: r.session.refresh_token});
+    if (s.error) throw s.error;
     const w = await sb.rpc('whoami');
     if (w.error) throw w.error;
-    if (!w.data) { await sb.auth.signOut({scope: 'local'}).catch(() => {}); setBusy(false); return err('هذا الحساب موقوف. راجع المدير.'); }
-    fails = 0;
+    if (!w.data) { await sb.auth.signOut({scope: 'local'}).catch(() => {}); setBusy(false); return err('هذا الحساب موقوف. راجع الإدارة.'); }
+    fails = 0; acctLock = null;
     // in the app a PIN is English digits only (6 to 12); a first password set outside the app (the owner's, in
     // Supabase) may have letters: then a PIN is chosen now, before the program opens
     if (!/^\d{6,12}$/.test(pin)) { setBusy(false); return showNewPin(); }
@@ -200,19 +301,18 @@ async function openProgram() {
   } catch (x) { setBusy(false); err(isNet(x) ? 'ما في اتصال بالإنترنت. جرّب كمان مرة.' : 'ما زبط تنزيل البرنامج. جرّب كمان مرة.'); }
 }
 function showNewPin(msg, why) {
-  const intro = why === 'recovery' ? 'فتحت رابط «نسيت رقمك السري». اختار رقمك السري الجديد: أرقام إنجليزية بس، من 6 لـ 12 رقم. ومن هلأ ورايح بتدخل فيه.'
-    : 'كلمة السر الي دخلت فيها فيها أحرف. بالبرنامج الرقم السري أرقام إنجليزية بس، من 6 لـ 12 رقم. اختار رقمك الجديد، ومن هلأ ورايح بتدخل فيه.';
+  const intro = why === 'recovery' ? 'فتحت رابط «نسيت رقمك السري». اختار رقمك السري الجديد: أرقام بس، من 6 لـ 12 رقم. ومن هلأ ورايح بتدخل فيه.'
+    : 'كلمة السر الي دخلت فيها فيها أحرف. بالبرنامج الرقم السري أرقام بس، من 6 لـ 12 رقم. اختار رقمك الجديد، ومن هلأ ورايح بتدخل فيه.';
   $('#app').innerHTML = `<div class="login"><div class="panel lbox"><div class="brand"><b>Samba Inventory</b><span class="muted small">${FACTORY}</span></div>
   <h1>اختار رقمك السري</h1><p class="muted small" style="margin:0 0 10px">${intro}</p>
-  <form id="loginForm"><label>الرقم السري الجديد<input id="np_1" type="password" inputmode="numeric" dir="ltr" autocomplete="new-password"></label>
-  <label>أعد كتابة الرقم الجديد<input id="np_2" type="password" inputmode="numeric" dir="ltr" autocomplete="new-password"></label>
+  <form id="loginForm"><label>الرقم السري الجديد<input id="np_1" type="password" inputmode="numeric" dir="ltr" maxlength="12" autocomplete="new-password"></label>
+  <label>أعد كتابة الرقم الجديد<input id="np_2" type="password" inputmode="numeric" dir="ltr" maxlength="12" autocomplete="new-password"></label>
   <div id="formErr" class="err" ${msg ? '' : 'hidden'}>${msg || ''}</div><button class="btn primary big">حفظ الرقم والدخول</button></form></div></div>`;
   ['np_1', 'np_2'].forEach(id => guard($('#' + id), RULES.digits));
   $('#loginForm').addEventListener('submit', async e => {
     e.preventDefault(); if (busy) return;
-    const a = $('#np_1').value.trim(), b2 = $('#np_2').value.trim();
-    if (AR_ANY.test(a) || AR_ANY.test(b2)) return err(AR_BOX);
-    if (!/^\d{6,12}$/.test(a)) return err('الرقم السري أرقام إنجليزية بس، من 6 لـ 12 رقم.');
+    const a = toEn($('#np_1').value).trim(), b2 = toEn($('#np_2').value).trim();
+    if (!/^\d{6,12}$/.test(a)) return err('الرقم السري أرقام بس، من 6 لـ 12 رقم.');
     if (a !== b2) return err('الرقم الجديد والتأكيد مش متطابقين.');
     setBusy(true, 'عم يحفظ…');
     const r = await sb.auth.updateUser({password: a}).catch(x => ({error: x}));
@@ -237,7 +337,10 @@ async function start() {
     // without internet the login can't be checked: the person did not log out, so carry on with what is on the device
     if (cached && last && (netErr || navigator.onLine === false)) return run(cached);
     if (cached) await DB.del('bundle').catch(() => {});
-    return showLogin();
+    // the program closed itself because the account was stopped meanwhile (app.js realStopped; the acceptance test of
+    // 2026-11-25, Q3-06): «حسابك انوقف. راجع المدير.»
+    let bye = ''; try { bye = sessionStorage.getItem('samba-inv-bye') || ''; sessionStorage.removeItem('samba-inv-bye'); } catch (e) {}
+    return showLogin(bye);
   }
   if (navigator.onLine !== false) {
     try {
@@ -246,7 +349,7 @@ async function start() {
         if (v.data && (!cached || cached.version !== v.data)) { const b = await fetchBundle(); if (b) return run(b); }
         if (!v.data) {
           const w = await sb.rpc('whoami');
-          if (!w.error && !w.data) { await sb.auth.signOut({scope: 'local'}).catch(() => {}); await DB.del('bundle').catch(() => {}); return showLogin('هذا الحساب موقوف. راجع المدير.'); }
+          if (!w.error && !w.data) { await sb.auth.signOut({scope: 'local'}).catch(() => {}); await DB.del('bundle').catch(() => {}); return showLogin('هذا الحساب موقوف. راجع الإدارة.'); }
         }
       }
     } catch (e) {}
@@ -263,6 +366,9 @@ const LOADER = window.LOADER = {
   async signedOut() {
     try { await DB.del('bundle'); } catch (e) {}
     try { await sb.auth.signOut({scope: 'local'}); } catch (e) {}
+    // (the stored session too, whatever signOut did: one the server ended is kept by the auth library, and the reload
+    // would open it again, in a loop; the acceptance test of 2026-11-26, after V3)
+    for (const k of ['samba-inv-auth', 'samba-inv-auth-code-verifier', 'samba-inv-auth-user']) { try { localStorage.removeItem(k); } catch (e) {} }
     location.reload();
   }
 };

@@ -285,7 +285,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.88rem;font-weight:50
 .line.voided .f{text-decoration:line-through;opacity:.65}
 .item.notif{display:flex;flex-wrap:wrap;gap:4px 10px}.item.notif>span:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 .linkb{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit;text-align:start}
-#fhint{position:fixed;z-index:400;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);font-size:.8rem;font-weight:600;padding:3px 9px;border-radius:6px;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.14);max-width:min(320px,90vw)}
+#fhint{position:fixed;z-index:400;background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);font-size:.9rem;font-weight:600;padding:3px 9px;border-radius:6px;pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.14);max-width:min(320px,90vw)}
 .okbox{background:var(--ok-soft);color:var(--ok);padding:10px 12px;border-radius:8px;font-size:.88rem}
 .explain{background:var(--accent-soft);border-radius:var(--r);padding:12px 14px;display:grid;gap:6px;font-size:.9rem}
 .sumcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
@@ -365,6 +365,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:.84rem}
 .pdfhost{position:fixed;top:0;left:-12000px;z-index:-1}
 .pdfpage{width:794px;height:1123px;background:#ffffff;color:#13222a;padding:44px 46px 38px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;font-family:var(--f-body);direction:rtl;letter-spacing:normal}
 .pdfpage + .pdfpage{margin-top:20px}
+.pdfpage,.pdfpage *{font-variant-numeric:normal}
 .pdf-h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0a6a76;padding-bottom:10px;font-size:13px;color:#566871}
 .pdf-brand{font-family:var(--f-display);font-size:20px;color:#0a6a76;direction:ltr;display:block}
 .pdf-meta{text-align:left;font-size:12px}
@@ -493,6 +494,34 @@ table.rpt td.sep,table.rpt th.sep{border-right:2px solid var(--muted)}
 .chg .eq{justify-content:flex-start}
 .hiv{color:var(--accent);background:var(--accent-soft);border-radius:4px;padding:0 4px}
 .rev .chg{margin-top:2px}
+/* the acceptance test of 2026-11-25, the phone screens: C4 (Q2-09) windows open under the connection bar; the e-mail box
+   as every box (Q3-13: it was 29 px tall); the role on «مهامي» (Q3-02); the menu's dot for the chat (Q3-15) */
+#modal,.ovl2{top:var(--nbh,0px)}
+input[type=email],input[type=tel]{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 11px;min-height:42px}
+.rolechip{font-weight:700}
+.savebar{display:flex;flex-direction:column;gap:12px}
+.menu-btn{position:relative}.menu-btn .mdot{position:absolute;top:-5px;left:-5px;width:14px;height:14px;border-radius:50%;background:var(--bad);border:2px solid var(--surface)}
+.chwho{display:block;color:var(--accent);font-weight:800}
+/* C2 (Q2-10, Q3-13, Q3-14, Q4-07): on a phone every button and box at least 44 px tall, the text at least 14 px; C7
+   (Q4-10) «مهامي»'s cards the full width; C1 (Q4-06, Q2-07, Q2-14) «حفظ العملية» at the bottom of the screen while the
+   form is in sight, in its place under the form while a box of it has the focus (the keyboard up: app.js) */
+@media (max-width:599px){
+  .side,.navbg{top:var(--nbh,0px)}
+  .btn,.btn.sm,.btn.back,.nav button{min-height:44px}
+  input[type=search],input:not([type]),input[type=text],input[type=number],input[type=date],input[type=password],input[type=email],input[type=tel],select{min-height:44px}
+  .factors input{min-height:54px}
+  .btn.sm{font-size:.875rem}
+  .small,.hint,.pill,.badge,.crumbs,.codes,.codes small,.line .meta,.thumbs .vid,.chg .lbl,.tile .sel-note,.aud{font-size:.875rem}
+  .mono,.code{font-size:max(.86em,.875rem)}
+  .badge{min-width:22px;height:22px}
+  .crumbs button{padding:12px 2px;margin:-12px 0}
+  .linkb{padding-block:10px;margin-block:-10px}
+  #lg_forgot,#fg_back{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+  #toast button{min-width:44px;min-height:44px}
+  .grid.taskgrid{grid-template-columns:minmax(0,1fr)}.grid.taskgrid .tile.big{min-height:0}
+  #countForm .savebar{position:sticky;bottom:0;z-index:5;gap:8px;margin:0 -16px -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);border-radius:0 0 12px 12px;box-shadow:0 -6px 14px rgb(0 0 0 / .12)}
+  #countForm.typing .savebar{position:static;box-shadow:none}
+}
 </style>
 
 <div id="app"><div class="login"><div class="panel lbox"><div class="brand"><b>Samba Inventory</b><span class="muted small">مصنع سامبا للصناعات البلاستيكية</span></div><p class="muted" style="margin:12px 0 0">عم يحمّل…</p></div></div></div>
