@@ -67,9 +67,55 @@ function guard(t, r) {
   t.addEventListener('paste', e => {
     const tx = (e.clipboardData && e.clipboardData.getData('text')) || '';
     if (tx && clean(tx).bad) { e.preventDefault(); fieldHint(t, 'ما انلصق: ' + r.msg); }
-    else if (tx && t.maxLength > 0 && !room(tx.replace(/[\r\n]/g, ''))) fieldHint(t, (t.type === 'password' ? 'انقصّ الرقم السري لـ ' : 'انقصّ الكلام لـ ') + limN(t.maxLength));
+    else if (tx && t.maxLength > 0 && !room(tx.replace(/[\r\n]/g, ''))) fieldHint(t, (t.type === 'password' || t.hasAttribute('data-pin') ? 'انقصّ الرقم السري لـ ' : 'انقصّ الكلام لـ ') + limN(t.maxLength));
   });
 }
+// ---------- the eye on a PIN box (the owner's request of 2026-11-29) ----------
+// Every box a PIN is typed in gets an eye at its right end. The PIN is hidden as before; a press on the eye shows the
+// digits, another hides them; shown digits hide again when the box's form is sent and when the page goes to the
+// background. A box shown is still a PIN's («data-pin»: its rules and limits stay, app.js fieldRule). The same code is in
+// app/src/loader.js (the login screen and «اختار رقمك السري») and app/src/app.js (every PIN box of the program): a box
+// one of them has done («data-eye») is left by the other.
+const PIN_EYE = {
+  on: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  off: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.5 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>'
+};
+function pinEyeSet(i, show) {
+  const b = i.parentNode && i.parentNode.querySelector('.pineye');
+  i.type = show ? 'text' : 'password';
+  if (!b) return;
+  b.innerHTML = show ? PIN_EYE.off : PIN_EYE.on;
+  b.setAttribute('aria-label', show ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'); b.setAttribute('aria-pressed', String(!!show));
+}
+function pinEye() {
+  if (!document.getElementById('samba-pineye-css')) document.head.insertAdjacentHTML('beforeend', `<style id="samba-pineye-css">
+  .pinw{position:relative;display:block;width:100%;min-width:0}
+  .pinw>input[data-eye]{width:100%;padding-right:48px}
+  .pineye{position:absolute;top:0;bottom:0;right:0;width:46px;min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:8px;box-shadow:none;color:var(--muted,#52636b);cursor:pointer}
+  .pineye:disabled{opacity:.45;cursor:default}
+  .pineye:focus-visible{outline:2px solid var(--accent,#0d6b78);outline-offset:-3px}</style>`);
+  for (const i of document.querySelectorAll('input[type="password"]:not([data-eye])')) {
+    i.setAttribute('data-eye', '1'); i.setAttribute('data-pin', '');
+    const had = document.activeElement === i, w = document.createElement('span'), b = document.createElement('button');
+    w.className = 'pinw'; i.parentNode.insertBefore(w, i); w.appendChild(i);
+    b.type = 'button'; b.className = 'pineye'; b.disabled = i.disabled; w.appendChild(b);
+    pinEyeSet(i, false);
+    b.addEventListener('click', e => {
+      e.preventDefault(); e.stopPropagation();
+      pinEyeSet(i, i.type === 'password');
+      try { i.focus({preventScroll: true}); const n = i.value.length; i.setSelectionRange(n, n); } catch (_) {}
+    });
+    if (had) { try { i.focus({preventScroll: true}); } catch (_) {} }
+  }
+}
+const pinEyeHide = () => document.querySelectorAll('input[data-eye][type="text"]').forEach(i => pinEyeSet(i, false));
+if (!window.__pinEye) {
+  window.__pinEye = true;
+  new MutationObserver(pinEye).observe(document.documentElement, {childList: true, subtree: true});
+  document.addEventListener('submit', pinEyeHide, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pinEyeHide(); });
+}
+pinEye();
 const isNet = e => !!e && (e.name === 'AuthRetryableFetchError' || e.status === 0 || /Failed to fetch|NetworkError|Load failed|fetch failed|network|timeout/i.test(String(e.message || e)));
 const LS = {get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }};
 const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);

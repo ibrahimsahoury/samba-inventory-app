@@ -1,7 +1,7 @@
 /* Samba Inventory: keeps the app's own files on the device, so it opens without internet (the data has its own
    copy on the device, see sync.js). Each build gets its own cache, filled in one go, so the files of two versions
    never mix; the old cache is removed once the new one is complete. */
-const V = 'samba-app-2365bb0cb2e9';
+const V = 'samba-app-4070a2e9f95b';
 const FILES = ["./", "index.html", "loader.js", "config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "vendor/supabase.js", "vendor/xlsx.full.min.js", "vendor/exceljs.min.js", "vendor/html2canvas.min.js", "vendor/jspdf.umd.min.js"];
 // Every cache of this service worker holds this entry. One without it is from the service worker live until the review
 // of 2026-11-27 (P1-8), whose login screen can no longer log in (it asks public.login_email, which only refuses now).
